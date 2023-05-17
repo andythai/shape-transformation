@@ -102,19 +102,21 @@ class ImplicitFunction:
             self._p = x[k:]
         
 
-    def interpolate(self, t: float) -> np.ndarray:
+    def interpolate(self, t: float, thresh: float = 0.0) -> np.ndarray:
         """
         Generate an interpolated output given a t.
         :param t: the index in which to generate an interpolated output for.
                   t should be between 0 and tmax.
+        :param thresh: which threshold value to consider a pixel as within the boundary.
         :return: Returns a 2D image if dimensions are size 3. 
                  Returns a 3D volume if dimensions are size 4.
         """
         if t > self.tmax or t < 0:
             raise Exception(f"t = {t} is out of range! Implicit function\'s t_max is {self.tmax}.")
-        thresh = 1/3
         k = len(self.d)
-        
+        if DEBUG:
+                print(f"Output dimensions: {interp.shape}")
+                print(f"Threshold: {thresh}")
         # If dimensions are size 3, generate a 2D image.
         if len(self.dim) == 3:
             _, h, w = self.dim
@@ -126,8 +128,7 @@ class ImplicitFunction:
         else:  # If dimensions are size 4, generate a 3D volume.
             _, num_slices, h, w = self.dim
             interp = np.zeros((num_slices, h, w))
-            if DEBUG:
-                print("Output dimensions:", interp.shape)
+            
             with tqdm(total=num_slices * h, desc=f"Interpolating volume stack") as pbar:
                 for z in range(num_slices):
                     for y in range(h):
