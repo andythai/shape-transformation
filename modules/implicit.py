@@ -7,6 +7,10 @@ import math
 import numpy as np
 import scipy
 from tqdm.notebook import tqdm
+import skimage.morphology
+from skimage.morphology import disk
+from skimage.filters import median
+from skimage.transform import resize
 
 # My libraries
 from modules.data import Data
@@ -17,7 +21,7 @@ DEBUG = True
 
 
 class ImplicitFunction:
-    def __init__(self, I: np.ndarray or str = None, tmax: float = 1.0):
+    def __init__(self, I: np.ndarray or str = None, tmax: float = 1.0, tlist: list = [], grid_spacing=0.1, resolution=1.0, use_propagation=False):
         """
         Initialize the implicit function object with an array I.
         :param I: some NumPy array representing the object to interpolate
@@ -33,7 +37,12 @@ class ImplicitFunction:
         # variational interpolation on I.
         elif type(I) == np.ndarray: 
             # Define all internal parameters first.
-            self._tmax = tmax
+            if tlist and len(tlist) == I.shape[0]:
+                self._tmax = max(tlist)
+            elif tlist and len(tlist) != I.shape[0]:
+                raise Exception("tlist and I do not have the same number of time-steps.")
+            else:
+                self._tmax = tmax
             self._dim = I.shape
             self._c = None  # NumPy array of both boundary and normal constraints
             self._d = None  # Weights (d_i for i = 0 ... k - 1)
@@ -50,7 +59,8 @@ class ImplicitFunction:
                 start = time.time()
             
             # Create constraints and generate matrix.
-            data_ = Data(I, tmax)
+            data_ = Data(I, tmax, tlist, grid_spacing=grid_spacing, resolution=resolution,
+                         use_propagation=use_propagation)
             self.data = data_
             self._c = data_.get_c()
             #print('init_c:')
@@ -101,7 +111,7 @@ class ImplicitFunction:
             self._p = x[k:]
         
 
-    def interpolate(self, t: float, thresh: float = 0.0) -> np.ndarray:
+    def interpolate(self, t: float, thresh: float = 0.0, postprocess: bool = True, kernel_size=3) -> np.ndarray:
         """
         Generate an interpolated output given a t.
         :param t: the index in which to generate an interpolated output for.
@@ -141,6 +151,30 @@ class ImplicitFunction:
                             #interp[y, x] = output
                             interp[z, y, x] = 0 if output <= thresh else 1
                         pbar.update(1)
+        
+        if postprocess:
+            if len(self.dim) == 3:
+                interp = median(interp, disk(kernel_size))
+                interp = skimage.morphology.remove_small_objects(interp.astype(bool))
+                interp = skimage.morphology.remove_small_holes(interp.astype(bool))
+                
+                # Resize to original dimensions
+                if self.data.resolution != 1:
+                    interp = resize(interp, self.data.original_shape)
+            
+            else:
+                new_interp = []
+                for z in range(interp.shape[0]):
+                    interp[z, :, :] = median(interp[z, :, :], disk(kernel_size))
+                    interp[z, :, :] = skimage.morphology.remove_small_objects(interp[z, :, :].astype(bool))
+                    interp[z, :, :] = skimage.morphology.remove_small_holes(interp[z, :, :].astype(bool))
+                    
+                    # Resize to original dimensions
+                    if self.data.resolution != 1:
+                        new_interp.append(resize(interp[z, :, :], self.data.original_shape))
+                if self.data.resolution != 1:
+                    interp = np.array(new_interp)
+        
         return interp
     
     
